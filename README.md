@@ -10,11 +10,13 @@ Linux 5.4.289, built with Clang 19.0-r530567 (plus other compilation optimizatio
 
 ### Features
 
-- Implemented KernelSU-Next as the root solution, using manual hooks
-- Supports both AOSP and One UI ROMs
+- Implemented BakaSU as the root solution, using manual hooks
+- SUSFS root-hiding support
+- Supports both AOSP (Android 17) and One UI ROMs
 - Optimized for battery life and performance
 - Added a new GPU minimum frequency step, along with lower voltage and idle timeout values
 - Disabled several kernel debugging tools, flags, and features
+- Added [NoMount](https://github.com/maxsteeel/nomount)
 - Enabled CONFIG_TMPFS_XATTR for [mountify](https://github.com/backslashxx/mountify) KernelSU module mounting compatibility
 - Disabled Samsung Knox
 - Switchable SELinux policy
@@ -25,22 +27,20 @@ Other minor CPU and RAM tweaks (see commit history)
 
 # Installation
 
-1. Download the appropriate flashable .zip file from the [Releases](https://github.com/bone-machine/android_kernel_samsung_sm7325_a52s_5g/releases) page (for SUSFS or One UI 6 releases check [here](https://github.com/bone-machine/android_kernel_samsung_sm7325_a52s_5g/releases/tag/v3.2.0-legacy)):
+1. Download the appropriate flashable .zip file from the [Releases](https://github.com/bone-machine/android_kernel_samsung_sm7325_a52s_5g/releases) page:
    - `*_AOSP_*.zip` for AOSP-based ROMs
    - `*_One-UI_*.zip` for Samsung One UI ROMs
 2. Reboot into your recovery environment (see [TWRP](https://xdaforums.com/t/recovery-official-twrp-3-7-1-0-for-galaxy-a52s-5g.4488419/))
 3. Flash the .zip file
     - If this is your first time flashing the kernel, make sure to wipe Cache/Dalvik. Otherwise, you can skip this step
 4. Reboot
-5. Download the KernelSU-Next manager app [here](https://github.com/KernelSU-Next/KernelSU-Next/releases) and install it
-    - If the KernelSU-Next Manager app reports "Unsupported", completely uninstall and reinstall it. Your existing modules will be preserved
+5. Download the BakaSU manager app [here](https://github.com/Baka-SU/BakaSU/releases/download/v1.0.0/BakaSU_v1.0.0_35341-arm64-v8a-release.apk) and install it
+    - If the BakaSU Manager app reports "Unsupported", completely uninstall and reinstall it. Your existing modules will be preserved
 
-For SUSFS or One UI 6 releases, use [this](https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.2.0/KernelSU_Next_v3.2.0_33129-release.apk) KernelSU-Next Manager app and [this](https://github.com/sidex15/susfs4ksu-module/releases/download/v1.5.2%2B_R27/ksu_module_susfs_1.5.2+.zip) SUSFS module.
+For SUSFS releases, use the BakaSU manager app for all SUSFS settings and features; `susfs4ksu-module` is not needed.
 
 # Notes
 Use [mountify](https://github.com/backslashxx/mountify) as the primary metamodule. If your KSU modules, such as GPU or audio driver modules, don't work, it's because you don't have a [metamodule](https://kernelsu.org/guide/metamodule.html) installed.
-
-Use this [KSU Module](https://github.com/user-attachments/files/25517721/A16StorageFix-v2.0.zip) if your apps can't save data in AOSP Android 16 ROMs. (There's also [this](https://github.com/omersusin/StorageFixer/) and [this](https://gist.github.com/Loukious/d7f6da0bdc13556d2cde84123fe4f794). Your pick)
 
 *The following are optional recommendations; feel free to use any, all, or none of them.*
 
@@ -235,7 +235,9 @@ git commit -m "Update KernelSU-Next to v3.2.0-legacy"
 ```
 
 # Credits (*)
-**salvogiangri** (kernel, UN1CA ROM), **Simon1511** (AOSP related changes), **Frax3r/utkustnr** (kernel, update-binary shell script and README.md instructions), **RisenID** (kernel), **saadelasfur** (kernel),  **MySelly** (crDroid's Nothing-Phone-1 kernel, SUSFS implementation), **Haky86** (kernel A23 5G), **DrRoot85** (kernel S23), **0xSecureByte** (kernel msm-5.4), **rifsxd** (KSU-Next), **backslashxx** (Manual hook implementation for KSU-Next), **osm0sis** (Recovery Flashable Zip shell script), **ravindu644** (kernel compilation), **Samsung** (original kernel source code), **CodeLinaro** (kernel Qualcomm msm-5.4)
+**salvogiangri** (kernel, UN1CA ROM), **Simon1511** (AOSP related changes), **Frax3r/utkustnr** (kernel, update-binary shell script and README.md instructions), **RisenID** (kernel), **saadelasfur** (kernel),  **MySelly** (crDroid's Nothing-Phone-1 kernel, SUSFS implementation), **Haky86** (kernel A23 5G), **DrRoot85** (kernel S23), **0xSecureByte** (kernel msm-5.4), **tiann** (KernelSU), **Baka-SU** (BakaSU), **rifsxd** (KSU-Next), **backslashxx** (Manual hook implementation for KSU), **JackA1ltman** (SUSFS implementation), **maxsteeel** (NoMount), **osm0sis** (Recovery Flashable Zip shell script), **ravindu644** (kernel compilation), **Samsung** (original kernel source code), **CodeLinaro** (kernel Qualcomm msm-5.4)
+
+**Contributors**: **Ghostess** (Multi-Gen LRU), **FluffyLoopy** (USB-OTG)
 
 **Testers**: **Ghostess**, **lolyou2137** (One UI kernel release), **Selbstschuss** (USB OTG), **esmail15** (SUSFS)
 
@@ -262,9 +264,17 @@ https://github.com/DrRoot85/kernel_samsung_sm8550-commom
 
 https://github.com/0xSecureByte/platform_kernel_msm-5.4
 
+https://github.com/tiann/kernelSU
+
+https://github.com/Baka-SU/BakaSU
+
 https://github.com/KernelSU-Next/KernelSU-Next
 
 https://github.com/backslashxx/KernelSU/issues/5#event-24583207399
+
+https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd
+
+https://github.com/maxsteeel/nomount
 
 https://github.com/ravindu644/Android-Kernel-Tutorials
 
