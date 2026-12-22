@@ -98,11 +98,11 @@ fi
 #   ksu-next-susfs-oneui
 #   ...and other ksu-next* variants
 #
-# BakaSU branches (the existing local branch names retain the resukisu prefix):
-#   resukisu-aosp
-#   resukisu-oneui
-#   resukisu-susfs-aosp
-#   resukisu-susfs-oneui
+# BakaSU branches:
+#   bakasu-aosp
+#   bakasu-oneui
+#   bakasu-susfs-aosp
+#   bakasu-susfs-oneui
 #
 # KernelSU-Next lives in the "KernelSU-Next" submodule.
 # BakaSU lives in the "KernelSU" submodule.
@@ -134,7 +134,7 @@ case "$CURRENT_BRANCH" in
         fi
         ;;
 
-    resukisu*)
+    bakasu*)
         ROOT_SOLUTION="BakaSU"
         ROOT_SUBMODULE_DIR="${KERNEL_ROOT}/KernelSU"
 
