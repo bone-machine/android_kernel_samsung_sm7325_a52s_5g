@@ -40,7 +40,7 @@ DEVICE="a52sxq"
 KBUILD_BUILD_USER="bone-machine"
 KBUILD_BUILD_HOST="rios"
 CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r530567.tar.gz"
-MAGISK_APK_URL="https://github.com/topjohnwu/Magisk/releases/download/v30.7/Magisk-v30.7.apk"
+MAGISK_RELEASE_API="https://api.github.com/repos/topjohnwu/Magisk/releases/latest"
 # avbtool — downloaded from AOSP main branch
 # Not pinned to a specific commit: erase_footer has been stable for years
 # and the Python syntax check below catches any corrupted or breaking download
@@ -98,17 +98,18 @@ fi
 #   ksu-next-susfs-oneui
 #   ...and other ksu-next* variants
 #
-# ReSukiSU branches:
+# BakaSU branches (the existing local branch names retain the resukisu prefix):
 #   resukisu-aosp
 #   resukisu-oneui
 #   resukisu-susfs-aosp
 #   resukisu-susfs-oneui
 #
 # KernelSU-Next lives in the "KernelSU-Next" submodule.
-# ReSukiSU lives in the "KernelSU" submodule.
+# BakaSU lives in the "KernelSU" submodule.
 #
-# ReSukiSU uses its latest version-sorted tag.
-# KernelSU-Next uses its latest version-sorted tag ending in "-legacy".
+# BakaSU uses its latest version-sorted tag.
+# KernelSU-Next stays pinned to the superproject gitlink on the legacy branch
+# and displays an exact "-legacy" tag when the pinned commit has one.
 #
 # The branch name is also used to determine whether SUSFS is enabled.
 ROOT_SOLUTION="none"
@@ -134,7 +135,7 @@ case "$CURRENT_BRANCH" in
         ;;
 
     resukisu*)
-        ROOT_SOLUTION="ReSukiSU"
+        ROOT_SOLUTION="BakaSU"
         ROOT_SUBMODULE_DIR="${KERNEL_ROOT}/KernelSU"
 
         if [[ "$CURRENT_BRANCH" == *susfs* ]]; then
@@ -152,22 +153,9 @@ esac
 
 # ─── Root solution submodule management ──────────────────────────────────────
 #
-# Fresh clone:
-#   1. Initialize the root solution submodule.
-#   2. Fetch the latest tags from the root solution's upstream.
-#   3. Select the latest suitable tag.
-#   4. Check out that tag instead of the commit pinned by the kernel repository.
-#
-# Existing clone:
-#   Leave an initialized root solution checkout alone until it is explicitly
-#   fetched and moved to the latest suitable upstream tag below.
-#
-# ReSukiSU:
-#   latest tag in the ReSukiSU repository.
-#
-# KernelSU-Next:
-#   latest tag whose name ends in "-legacy".
-#
+# BakaSU always builds from the newest upstream release tag. This checkout
+# stays local to the submodule; the superproject gitlink changes only when
+# someone explicitly stages and commits it.
 update_non_root_submodules() {
     # Keep other kernel submodules initialized/updated without touching the
     # selected root-solution submodule. This prevents KernelSU/ or
@@ -205,34 +193,67 @@ update_root_submodule() {
 
     submodule_rel="${ROOT_SUBMODULE_DIR#"${KERNEL_ROOT}/"}"
 
-    # Only initialize the root submodule when it is not already a Git checkout.
-    # This is important: a generic `git submodule update` would move an
-    # already-initialized KernelSU checkout back to the commit pinned by the
-    # kernel repository before we get a chance to select the latest tag.
-    if ! git -C "$ROOT_SUBMODULE_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+    # KernelSU-Next remains pinned to the superproject gitlink. Check an
+    # existing checkout before updating it, so local modifications are not
+    # moved or overwritten before we can report them.
+    if [[ "$ROOT_SOLUTION" == "KernelSU-Next" ]]; then
+        if [[ -e "$ROOT_SUBMODULE_DIR/.git" ]]; then
+            if ! git -C "$ROOT_SUBMODULE_DIR" diff --quiet ||
+               ! git -C "$ROOT_SUBMODULE_DIR" diff --cached --quiet; then
+                die "${ROOT_SOLUTION} submodule has uncommitted changes — commit/stash them before building"
+            fi
+        fi
+        info "Using pinned ${ROOT_SOLUTION} submodule commit..."
+        git -C "${KERNEL_ROOT}" submodule update --init --recursive -- \
+            "$submodule_rel" \
+            || die "Failed to initialize ${ROOT_SOLUTION} submodule"
+        [[ -d "$ROOT_SUBMODULE_DIR" ]] \
+            || die "${ROOT_SOLUTION} submodule directory not found: ${ROOT_SUBMODULE_DIR}"
+        info "Fetching ${ROOT_SOLUTION} tags for pinned-version display..."
+        git -C "$ROOT_SUBMODULE_DIR" fetch --tags --force origin \
+            || die "Failed to fetch ${ROOT_SOLUTION} tags"
+        # Show only an exact legacy release tag. Never display a commit hash
+        # or a tag for an unsupported non-legacy version.
+        ROOT_VERSION="$(git -C "$ROOT_SUBMODULE_DIR" describe --tags --exact-match --match '*-legacy' 2>/dev/null || true)"
+        [[ -n "$ROOT_VERSION" ]] || ROOT_VERSION="untagged"
+        ROOT_DISPLAY="${ROOT_SOLUTION} ${ROOT_VERSION}"
+        if [[ "$HAS_SUSFS" == true ]]; then
+            ROOT_DISPLAY+=" + SUSFS"
+        fi
+        success "${ROOT_DISPLAY} (pinned) selected"
+        return 0
+    fi
+
+    # Fresh clones have no initialized BakaSU checkout yet. Initialize only
+    # in that case; running submodule update on an existing checkout could
+    # move it back to the superproject's recorded gitlink before tag selection.
+    if [[ ! -e "$ROOT_SUBMODULE_DIR/.git" ]]; then
         info "Initializing ${ROOT_SOLUTION} submodule..."
         git -C "${KERNEL_ROOT}" submodule update --init --recursive -- \
             "$submodule_rel" \
             || die "Failed to initialize ${ROOT_SOLUTION} submodule"
-    else
-        info "${ROOT_SOLUTION} submodule already initialized"
     fi
 
     [[ -d "$ROOT_SUBMODULE_DIR" ]] \
         || die "${ROOT_SOLUTION} submodule directory not found: ${ROOT_SUBMODULE_DIR}"
 
-    # Fetch tags from the submodule's configured origin without changing the
-    # current checkout yet.
-    info "Fetching ${ROOT_SOLUTION} tags from origin..."
-    git -C "$ROOT_SUBMODULE_DIR" fetch --tags --force origin \
-        || die "Failed to fetch ${ROOT_SOLUTION} tags"
-
     case "$ROOT_SOLUTION" in
-        ReSukiSU)
+        BakaSU)
+            # Use the canonical URL directly so an old local origin still
+            # fetches tags from the rebranded upstream repository. Mirror its
+            # tag refs so obsolete ReSukiSU tags cannot outrank BakaSU tags.
+            info "Fetching BakaSU tags from upstream..."
+            git -C "$ROOT_SUBMODULE_DIR" fetch --force --prune \
+                https://github.com/Baka-SU/BakaSU.git \
+                'refs/tags/*:refs/tags/*' \
+                || die "Failed to fetch BakaSU tags"
             tag_pattern='*'
             ;;
 
         KernelSU-Next)
+            info "Fetching ${ROOT_SOLUTION} tags from origin..."
+            git -C "$ROOT_SUBMODULE_DIR" fetch --tags --force origin \
+                || die "Failed to fetch ${ROOT_SOLUTION} tags"
             tag_pattern='*-legacy'
             ;;
 
@@ -241,7 +262,7 @@ update_root_submodule() {
             ;;
     esac
 
-    # Sort using Git's version-aware tag sorting so v3.10.0 sorts after v3.9.0.
+    # Sort using Git's version-aware tag sorting so v1.10.0 sorts after v1.9.0.
     mapfile -t ROOT_TAGS < <(
         git -C "$ROOT_SUBMODULE_DIR" tag --list "$tag_pattern" --sort=-v:refname
     )
@@ -402,35 +423,49 @@ fi
 success "Clang toolchain verified"
 
 # ─── Step 3: Magiskboot ───────────────────────────────────────────────────────
-if [[ -x "$MAGISKBOOT_BIN" ]]; then
-    success "magiskboot already present at ${MAGISKBOOT_BIN}, skipping"
+info "Resolving latest Magisk release..."
+TMP_MAGISK="$(mktemp -d)"
+curl -fsSL "$MAGISK_RELEASE_API" -o "${TMP_MAGISK}/release.json" \
+    || die "Failed to query the latest Magisk release"
+MAGISK_RELEASE_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "${TMP_MAGISK}/release.json")" \
+    || die "Failed to parse the latest Magisk release metadata"
+MAGISK_APK_URL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a["browser_download_url"] for a in d.get("assets", []) if a.get("name", "").lower().endswith(".apk") and "magisk" in a.get("name", "").lower()), ""))' "${TMP_MAGISK}/release.json")" \
+    || die "Failed to find the Magisk APK download URL"
+[[ -n "$MAGISK_APK_URL" ]] || die "No Magisk APK asset found in release ${MAGISK_RELEASE_TAG}"
+MAGISK_APK_CACHE="${TOOLCHAIN_DIR}/Magisk-${MAGISK_RELEASE_TAG}.apk"
+if [[ -s "$MAGISK_APK_CACHE" ]]; then
+    info "Using cached Magisk ${MAGISK_RELEASE_TAG} APK"
 else
-    info "Downloading Magisk APK to extract magiskboot..."
-    TMP_MAGISK="$(mktemp -d)"
-    curl -L --progress-meter "$MAGISK_APK_URL" -o "${TMP_MAGISK}/Magisk.apk" \
-        || die "Failed to download Magisk APK"
-    info "Extracting Magisk APK..."
-    unzip -q "${TMP_MAGISK}/Magisk.apk" -d "${TMP_MAGISK}/extracted" \
-        || die "Failed to unzip Magisk APK"
-
-    HOST_ARCH="$(uname -m)"
-    case "$HOST_ARCH" in
-        x86_64)  APK_ARCH="x86_64"      ;;
-        aarch64) APK_ARCH="arm64-v8a"   ;;
-        armv7l)  APK_ARCH="armeabi-v7a" ;;
-        i686)    APK_ARCH="x86"         ;;
-        *) die "Unsupported host architecture: ${HOST_ARCH}" ;;
-    esac
-
-    MAGISKBOOT_SO="${TMP_MAGISK}/extracted/lib/${APK_ARCH}/libmagiskboot.so"
-    [[ -f "$MAGISKBOOT_SO" ]] || die "libmagiskboot.so not found at ${MAGISKBOOT_SO}"
-
-    cp "$MAGISKBOOT_SO" "$MAGISKBOOT_BIN"
-    chmod +x "$MAGISKBOOT_BIN"
-    rm -rf "$TMP_MAGISK"
-    TMP_MAGISK=""
-    success "magiskboot installed to ${MAGISKBOOT_BIN}"
+    info "Downloading Magisk ${MAGISK_RELEASE_TAG} APK..."
+    curl -fL --progress-meter "$MAGISK_APK_URL" -o "${MAGISK_APK_CACHE}.part" \
+        || die "Failed to download Magisk ${MAGISK_RELEASE_TAG} APK"
+    mv -f "${MAGISK_APK_CACHE}.part" "$MAGISK_APK_CACHE" \
+        || die "Failed to cache Magisk ${MAGISK_RELEASE_TAG} APK"
 fi
+info "Extracting magiskboot from Magisk ${MAGISK_RELEASE_TAG}..."
+unzip -q "$MAGISK_APK_CACHE" -d "${TMP_MAGISK}/extracted" \
+    || die "Failed to unzip Magisk APK"
+
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+    x86_64)  APK_ARCH="x86_64"      ;;
+    aarch64) APK_ARCH="arm64-v8a"   ;;
+    armv7l)  APK_ARCH="armeabi-v7a" ;;
+    i686)    APK_ARCH="x86"         ;;
+    *) die "Unsupported host architecture: ${HOST_ARCH}" ;;
+esac
+
+MAGISKBOOT_SO="${TMP_MAGISK}/extracted/lib/${APK_ARCH}/libmagiskboot.so"
+[[ -f "$MAGISKBOOT_SO" ]] || die "libmagiskboot.so not found at ${MAGISKBOOT_SO}"
+cp "$MAGISKBOOT_SO" "${TMP_MAGISK}/magiskboot" \
+    || die "Failed to stage magiskboot from Magisk ${MAGISK_RELEASE_TAG}"
+chmod +x "${TMP_MAGISK}/magiskboot" \
+    || die "Failed to make magiskboot executable"
+mv -f "${TMP_MAGISK}/magiskboot" "$MAGISKBOOT_BIN" \
+    || die "Failed to install magiskboot"
+rm -rf "$TMP_MAGISK"
+TMP_MAGISK=""
+success "magiskboot updated to Magisk ${MAGISK_RELEASE_TAG}"
 
 # ─── Step 4: avbtool ─────────────────────────────────────────────────────────
 if [[ -x "$AVBTOOL_BIN" ]]; then
@@ -474,19 +509,22 @@ avbtool erase_footer --image "${TMP_BOOT}/boot.img" 2>/dev/null || true
 info "Stripping AVB footer from vendor_boot.img..."
 avbtool erase_footer --image "${TMP_VENDOR_BOOT}/vendor_boot.img" 2>/dev/null || true
 
-# Validate ROM type matches image content
-# SAMSUNG_SEANDROID is a Samsung-specific boot image marker present in One UI images
-# and absent in AOSP images for this device — reliable enough for our purposes
+# Validate ROM type directly from the boot image. The Samsung footer marker is
+# present in the One UI source image and absent in the AOSP image. Avoid calling
+# magiskboot here: this preflight unpack is where the Fedora SIGILL is reported.
 info "Validating boot.img matches expected ROM type (${ROM_TYPE})..."
-BOOT_UNPACK_OUTPUT="$(magiskboot unpack "${TMP_BOOT}/boot.img" 2>&1 || true)"
-rm -f "${TMP_BOOT}/kernel" "${TMP_BOOT}/ramdisk.cpio"
+if grep -a -q 'SEANDROIDENFORCE' "${TMP_BOOT}/boot.img"; then
+    HAS_SAMSUNG_SEANDROID=true
+else
+    HAS_SAMSUNG_SEANDROID=false
+fi
 
 if [[ "$ROM_TYPE" == "One-UI" ]]; then
-    echo "$BOOT_UNPACK_OUTPUT" | grep -q "SAMSUNG_SEANDROID" \
-        || die "boot.img does not appear to be a One UI image (SAMSUNG_SEANDROID not found) — check ${SOURCE_IMAGES_DIR}/boot.img"
+    [[ "$HAS_SAMSUNG_SEANDROID" == true ]] \
+        || die "boot.img does not appear to be a One UI image (SEANDROIDENFORCE not found) — check ${SOURCE_IMAGES_DIR}/boot.img"
 else
-    echo "$BOOT_UNPACK_OUTPUT" | grep -q "SAMSUNG_SEANDROID" \
-        && die "boot.img appears to be a One UI image but branch is ${CURRENT_BRANCH} — check ${SOURCE_IMAGES_DIR}/boot.img"
+    [[ "$HAS_SAMSUNG_SEANDROID" != true ]] \
+        || die "boot.img appears to be a One UI image but branch is ${CURRENT_BRANCH} — check ${SOURCE_IMAGES_DIR}/boot.img"
 fi
 
 success "Working image copies prepared and validated"
